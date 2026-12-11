@@ -5,7 +5,7 @@
 
   // ---------- Dati ----------
   const KEY = 'turni.v1';
-  const APP_VERSION = '10'; // uguale al numero di VERSION in sw.js
+  const APP_VERSION = '11'; // uguale al numero di VERSION in sw.js
   const DEFAULTS = { weekHours: 20, extraRate: 9, salary: 0, method: 'exact', monthWeeks: {} };
 
   function normalize(d) {
@@ -128,14 +128,15 @@
       t_added: (n) => `Aggiunti ${n} turni`, t_bad_file: 'Questo file non è un backup di Turni',
       t_lang: 'Lingua: italiano',
       vac: 'Ferie', vac_add: 'Aggiungi ferie', vac_from: 'Dal', vac_to: 'Al', vac_note_ph: 'Es. vacanze di Natale',
-      vac_info: (w) => `I giorni di ferie sono pagati: coprono le ore del contratto (${w} a settimana), ma non contano come extra.`,
+      vac_info: (w) => `Ogni settimana (da lunedì a domenica) in cui sei in ferie è pagata per intero: copre tutte le ${w} del contratto, ma non conta come extra.`,
+      vac_weeks: (n) => (n === 1 ? '1 settimana' : `${n} settimane`), week_covered: 'Coperta dalle ferie',
+      week_vac_note: (w) => `Settimana di ferie: le ${w} del contratto sono coperte tutte. Se lavori, ogni ora è extra.`,
       vac_days: (n) => (n === 1 ? '1 giorno' : `${n} giorni`), vac_cover: (x) => `coprono ${x} di contratto`,
       vac_paid: 'Ferie pagate', vac_day: 'Ferie · pagate', vac_state: 'Sei in ferie',
       vac_now: (d) => `In ferie fino al ${d}`, vac_soon: (n) => (n === 1 ? 'Le ferie iniziano domani' : `Mancano ${n} giorni alle ferie`),
       vac_range: (a, b) => `Dal ${a} al ${b}`, vac_left: (n) => (n === 1 ? 'Ultimo giorno: domani si torna' : `Ancora ${n} giorni di riposo`),
       vac_none: 'Nessuna ferie in questo mese.', vac_bad: 'La fine deve essere dopo l\'inizio',
       t_vac_saved: (n) => `Ferie segnate · ${n}`, t_vac_del: 'Ferie eliminate',
-      week_goal_vac: (x) => `con le ferie bastano ${x}`,
     },
     es: {
       locale: 'es-ES',
@@ -230,14 +231,15 @@
       t_added: (n) => `Añadidos ${n} turnos`, t_bad_file: 'Este archivo no es una copia de Turni',
       t_lang: 'Idioma: español',
       vac: 'Vacaciones', vac_add: 'Añadir vacaciones', vac_from: 'Desde', vac_to: 'Hasta', vac_note_ph: 'Ej. vacaciones de Navidad',
-      vac_info: (w) => `Los días de vacaciones se pagan: cubren las horas del contrato (${w} por semana), pero no cuentan como extra.`,
+      vac_info: (w) => `Cada semana (de lunes a domingo) en la que estás de vacaciones se paga entera: cubre todas las ${w} del contrato, pero no cuenta como extra.`,
+      vac_weeks: (n) => (n === 1 ? '1 semana' : `${n} semanas`), week_covered: 'Cubierta por las vacaciones',
+      week_vac_note: (w) => `Semana de vacaciones: las ${w} del contrato están cubiertas enteras. Si trabajas, cada hora es extra.`,
       vac_days: (n) => (n === 1 ? '1 día' : `${n} días`), vac_cover: (x) => `cubren ${x} de contrato`,
       vac_paid: 'Vacaciones pagadas', vac_day: 'Vacaciones · pagadas', vac_state: 'Estás de vacaciones',
       vac_now: (d) => `De vacaciones hasta el ${d}`, vac_soon: (n) => (n === 1 ? 'Las vacaciones empiezan mañana' : `Faltan ${n} días para las vacaciones`),
       vac_range: (a, b) => `Del ${a} al ${b}`, vac_left: (n) => (n === 1 ? 'Último día: mañana se vuelve' : `Todavía ${n} días de descanso`),
       vac_none: 'No hay vacaciones este mes.', vac_bad: 'El final tiene que ser después del inicio',
       t_vac_saved: (n) => `Vacaciones anotadas · ${n}`, t_vac_del: 'Vacaciones eliminadas',
-      week_goal_vac: (x) => `con las vacaciones bastan ${x}`,
     },
   };
 
@@ -298,8 +300,8 @@
   const W = () => Math.round(db.settings.weekHours * 60);
 
   // ---------- Ferie ----------
-  // Ogni giorno di ferie è pagato e copre 1/7 delle ore settimanali (una settimana intera = 20 h):
-  // abbassa le ore da fare, ma non diventa mai straordinario.
+  // Una settimana (lunedì-domenica) con anche un solo giorno di ferie è pagata per intero:
+  // copre tutte le ore settimanali del contratto (20 h), ma non diventa mai straordinario.
   function vacSet() {
     const set = new Set();
     db.vacations.forEach((v) => { for (let d = parse(v.from); iso(d) <= v.to; d = addDays(d, 1)) set.add(iso(d)); });
@@ -307,7 +309,9 @@
   }
   const isVac = (key) => vacSet().has(key);
   const vacDaysIn = (from, to) => [...vacSet()].filter((k) => k >= from && k <= to).length;
-  const vacCredit = (from, to) => Math.round((vacDaysIn(from, to) * W()) / 7);
+  // Settimane toccate dalle ferie tra due date (ogni settimana conta una volta sola)
+  const vacWeeks = (from, to) => new Set([...vacSet()].filter((k) => k >= from && k <= to).map((k) => iso(monday(parse(k))))).size;
+  const rangeWeeks = (from, to) => { const w = new Set(); for (let d = parse(from); iso(d) <= to; d = addDays(d, 7)) w.add(iso(monday(d))); w.add(iso(monday(parse(to)))); return w.size; };
   const vacOf = (key) => db.vacations.find((v) => key >= v.from && key <= v.to);
   const nDaysRange = (a, b) => Math.round((parse(b) - parse(a)) / 86400000) + 1;
   const shortDate = (key) => { const d = parse(key); return `${d.getDate()} ${L().mon[d.getMonth()]}`; };
@@ -316,8 +320,8 @@
     const from = iso(mon), to = iso(addDays(mon, 6));
     const list = between(from, to);
     const min = total(list, method);
-    const vac = vacCredit(from, to);
-    const goal = Math.max(0, W() - vac);
+    const vac = vacDaysIn(from, to) ? W() : 0;
+    const goal = W() - vac;
     return { list, min, vac, goal, extra: Math.max(0, min - goal) };
   }
 
@@ -351,7 +355,8 @@
     const list = between(iso(first), iso(last));
     const min = total(list, method);
     const full = M(y, m, weeks);
-    const vac = Math.min(full, vacCredit(iso(first), iso(last)));
+    // le settimane con ferie si contano nel mese a cui appartengono (quello del loro giovedì)
+    const vac = Math.min(full, W() * weeksOfMonth(y, m).filter((w) => vacDaysIn(iso(w), iso(addDays(w, 6)))).length);
     const goal = full - vac;
     const extra = Math.max(0, min - goal);
     return { list, min, full, vac, goal, extra, eur: money(extra), key: `${y}-${pad(m + 1)}` };
@@ -546,9 +551,9 @@
     view.innerHTML = clock + vacBanner
       + `<button class="card tap" data-goto="settimana">
           <div class="kicker">${t('this_week')}</div>
-          <div class="ringrow" style="margin-top:10px">${ring(wMin, wk.goal)}
-            <div class="info"><div class="h num" data-live-week>${fmtH(wMin)}<em>${t('of')} ${fmtH(wk.goal)}</em></div>
-            <div class="pills">${wMin > wk.goal ? `<span class="pill extra">${t('extra_pill', fmtH(wMin - wk.goal))}</span>` : `<span class="pill">${t('missing_pill', fmtH(wk.goal - wMin))}</span>`}${wk.vac ? `<span class="pill vac">🌴 ${t('vac')}</span>` : ''}</div></div>
+          <div class="ringrow" style="margin-top:10px">${wk.vac ? ring(W(), W()).replace('class="ring"', 'class="ring vac"') : ring(wMin, wk.goal)}
+            <div class="info"><div class="h num" data-live-week>${wk.vac ? `🌴 ${fmtH(W())}` : `${fmtH(wMin)}<em>${t('of')} ${fmtH(wk.goal)}</em>`}</div>
+            <div class="pills">${wk.vac ? `<span class="pill vac">${t('week_covered')}</span>${wMin ? `<span class="pill extra">${t('extra_pill', fmtH(wMin))}</span>` : ''}` : wMin > wk.goal ? `<span class="pill extra">${t('extra_pill', fmtH(wMin - wk.goal))}</span>` : `<span class="pill">${t('missing_pill', fmtH(wk.goal - wMin))}</span>`}</div></div>
           </div>
         </button>
         <button class="card tap" data-goto="soldi">
@@ -606,9 +611,8 @@
       + `<section class="card">
           <div class="kicker">${t('worked')}</div>
           <div class="big">${bigH(wMin)}</div>
-          <div class="sub">${dec(wMin)} ${t('hours')}${extra ? t('over', fmtH(extra), fmtH(wk.goal)) : ''}</div>
-          ${meter(wMin, wk.goal)}
-          ${wk.vac ? `<div class="vac-note">🌴 ${t('vac')}: ${t('vac_cover', fmtH(wk.vac))} · ${t('week_goal_vac', fmtH(wk.goal))}</div>` : ''}
+          <div class="sub">${dec(wMin)} ${t('hours')}${extra && !wk.vac ? t('over', fmtH(extra), fmtH(wk.goal)) : ''}</div>
+          ${wk.vac ? `<div class="vac-note">🌴 ${t('week_vac_note', fmtH(W()))}</div>` : meter(wMin, wk.goal)}
           <div class="bars">${bars}</div>
         </section>
         <div class="list">${rows}</div>`;
@@ -666,10 +670,10 @@
             <div class="stat money"><b class="num">${eur(mi.eur)}</b><span>extra</span></div>
           </div>
           <div class="cal">${cal}</div>
-          ${mi.vac ? `<div class="vac-note">🌴 ${t('vac')}: ${t('vac_days', vacDaysIn(iso(first), iso(new Date(y, m, nDays))))} · ${t('vac_cover', fmtH(mi.vac))}</div>` : ''}
+          ${mi.vac ? `<div class="vac-note">🌴 ${t('vac')}: ${t('vac_weeks', mi.vac / W())} · ${t('vac_cover', fmtH(mi.vac))}</div>` : ''}
         </section>
         <div class="section-title">🌴 ${t('vac')} <button data-addvac>+ ${t('vac_add')}</button></div>
-        ${monthVacs.length ? monthVacs.map((v) => vacCard(t('vac_range', shortDate(v.from), shortDate(v.to)), `${t('vac_days', nDays2(v.from, v.to))} · ${t('vac_cover', fmtH(Math.round((nDays2(v.from, v.to) * W()) / 7)))}`, v)).join('') : `<div class="list"><button class="empty vac-empty" data-addvac>${t('vac_none')}<br><b>+ ${t('vac_add')}</b></button></div>`}
+        ${monthVacs.length ? monthVacs.map((v) => vacCard(t('vac_range', shortDate(v.from), shortDate(v.to)), `${t('vac_days', nDays2(v.from, v.to))} · ${t('vac_weeks', rangeWeeks(v.from, v.to))} · ${t('vac_cover', fmtH(rangeWeeks(v.from, v.to) * W()))}`, v)).join('') : `<div class="list"><button class="empty vac-empty" data-addvac>${t('vac_none')}<br><b>+ ${t('vac_add')}</b></button></div>`}
         <div class="section-title">${t('week_by_week')}</div>
         <div class="list">${wrows}</div>
         ${mi.list.length ? `<div class="actions"><button class="btn" data-csv-month>${t('csv_month')}</button></div>` : ''}`;
@@ -695,7 +699,7 @@
     const wn = weeksIn(y, m);
     const calc = `<div class="row"><span class="l">${t('worked')}</span><span class="r num">${fmtH(mi.min)}<small>${dec(mi.min)} ${t('hours')}</small></span></div>
         <button class="row" data-weeks="${mi.key}"><span class="l">${t('contract_hours')}<small>${t('weeks_x', wn, fmtH(W()), weeksLabel(y, m))} · <span style="color:var(--accent-ink);font-weight:650">${t('change')}</span></small></span><span class="r num">− ${fmtH(mi.full)}</span></button>
-        ${mi.vac ? `<div class="row vac-row"><span class="l">🌴 ${t('vac_paid')}<small>${t('vac_days', vacDaysIn(iso(new Date(y, m, 1)), iso(new Date(y, m + 1, 0))))} · ${t('vac_cover', fmtH(mi.vac))}</small></span><span class="r num">+ ${fmtH(mi.vac)}</span></div>` : ''}
+        ${mi.vac ? `<div class="row vac-row"><span class="l">🌴 ${t('vac_paid')}<small>${t('vac_weeks', mi.vac / W())} × ${fmtH(W())}</small></span><span class="r num">+ ${fmtH(mi.vac)}</span></div>` : ''}
         <div class="row"><span class="l">${t('extra_hours')}</span><span class="r num">${fmtH(mi.extra)}<small>${dec(mi.extra)} ${t('hours')}</small></span></div>
         <div class="row total"><span class="l">${t('per_hour', eur(s.extraRate))}</span><span class="r num money">${eur(mi.eur)}</span></div>`;
 
@@ -1082,7 +1086,8 @@
     if (!a || !b || b < a) { p.className = 'preview bad'; p.textContent = t('vac_bad'); return; }
     const n = nDaysRange(a, b);
     p.className = 'preview vac';
-    p.innerHTML = `🌴 ${t('vac_days', n)} · ${t('vac_cover', fmtH(Math.round((n * W()) / 7)))}<small>${t('vac_info', fmtH(W()))}</small>`;
+    const wks = rangeWeeks(a, b);
+    p.innerHTML = `🌴 ${t('vac_days', n)} · ${t('vac_weeks', wks)} · ${t('vac_cover', fmtH(wks * W()))}<small>${t('vac_info', fmtH(W()))}</small>`;
   }
   ['input', 'change'].forEach((ev) => ['vFrom', 'vTo'].forEach((id) => $(id).addEventListener(ev, () => {
     if (id === 'vFrom' && $('vTo').value < $('vFrom').value) $('vTo').value = $('vFrom').value;

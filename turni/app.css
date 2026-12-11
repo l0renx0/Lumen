@@ -262,6 +262,7 @@ header.top { display: flex; align-items: flex-end; justify-content: space-betwee
 
 /* ---------- Ferie (verde) ---------- */
 .pill.vac { background: var(--vac-soft); color: var(--vac-ink); }
+.ring.vac .base { stroke: var(--vac); }
 .cal button.vac {
   background: var(--vac); color: #fff; position: relative; overflow: hidden;
   border-radius: 0; box-shadow: 5px 0 0 var(--vac), inset 0 1px 0 rgba(255, 255, 255, 0.22); /* l'ombra riempie lo spazio: i giorni di ferie formano una striscia */
